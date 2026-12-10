@@ -73,10 +73,11 @@ test.describe('GitHub가 렌더링을 못 만들면 브라우저에서 그린다
     await expect(viewToggle(page, 'octicon-code')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('Conversation에 갔다 돌아와도(같은 파일 키) 다시 그려 넣고, 넣기·걷기를 되풀이하지 않는다', async ({ page }) => {
+  test('Conversation(Overview)에 갔다 돌아와도(같은 파일 키) 다시 그려 넣고, 넣기·걷기를 되풀이하지 않는다', async ({ page }) => {
     await page.goto(URL);
     await expect(localBody(page)).toBeVisible({ timeout: 30_000 });
-    await page.getByRole('link', { name: /^Conversation/ }).first().click();
+    // GitHub가 PR 첫 탭 이름을 Conversation → Overview로 바꿨다(2026-12-10 확인) — 둘 다 받는다
+    await page.getByRole('link', { name: /^(Conversation|Overview)\b/ }).first().click();
     await expect(page).toHaveURL(/\/pull\/5$/);
     await page.getByRole('link', { name: /^Files changed/ }).first().click();
     await expect(page).toHaveURL(/\/pull\/5\/(changes|files)/);
