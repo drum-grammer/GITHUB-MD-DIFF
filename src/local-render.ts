@@ -13,9 +13,9 @@ import { HEAD_ATTR, LOCAL_ATTR, MDF_ATTR, diffBodyBox, headerBlock, richFailureN
 
 /**
  * 옛·새 원문을 합쳐 이보다 크면 엔진을 돌리지 않는다(원문 보기로). 엔진은 그동안 화면을 붙잡는다 — 브라우저에서 37만 자·15곳 고침이 0.5초,
- * 16만 자·2,400곳 모두 고침이 1.2초였다(2026-10-21). 한 쪽 약 60만 자까지 — 계기가 된 437 KB 문서가 들어간다
+ * 16만 자·2,400곳 모두 고침이 1.2초였다(2026-10-21). 한 쪽 약 100만 자까지 — GitHub가 앞 512 KB만 렌더링한 1 MB 문서(한 쪽 61만 자)가 들어간다(2026-12-10)
  */
-export const MAX_SOURCE_CHARS = 1_200_000;
+export const MAX_SOURCE_CHARS = 2_000_000;
 
 /** 원문 받기 + 엔진이 이보다 오래 걸리면 못 그린 것으로 본다(요청 하나는 20초에서 끊긴다) — 다음 파일이 기다리지 않게 차례를 놓는다 */
 export const RENDER_TIMEOUT_MS = 60_000;
@@ -51,8 +51,8 @@ const loadEngine = (): Promise<Engine> => (engine ??= import('../packages/engine
 /** 화면이 안내를 먼저 그리게 한 프레임 쉰다 — 엔진은 큰 파일에서 1초쯤 화면을 붙잡는다 */
 const nextFrame = (): Promise<void> => new Promise((r) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => setTimeout(r, 0)) : setTimeout(r, 0)));
 
-/** 옛·새 원문을 받아 엔진으로 렌더링 diff HTML을 만든다 — `.prose-diff .markdown-body` 안쪽 */
-export async function renderFile(pr: PrRef, displayPath: string): Promise<Rendered> {
+/** PR의 두 커밋에서 그 파일의 옛·새 원문 — 추가된 파일은 옛 원문이, 지운 파일은 새 원문이 null. 잘린 렌더링 판정(truncated.ts)도 쓴다 */
+export async function loadSources(pr: PrRef, displayPath: string) {
   const path = commentPath(displayPath);
   const d = await loadPr(pr);
   const info = d.files.get(path);
@@ -60,6 +60,12 @@ export async function renderFile(pr: PrRef, displayPath: string): Promise<Render
   const removed = REMOVED_CHANGE.has(info?.changeType ?? '');
   const oldPath = info?.oldPath ?? path;
   const [oldText, newText] = await Promise.all([added ? null : loadText(pr, d.baseOid, oldPath), removed ? null : loadText(pr, d.headOid, path)]);
+  return { d, info, path, oldText, newText };
+}
+
+/** 옛·새 원문을 받아 엔진으로 렌더링 diff HTML을 만든다 — `.prose-diff .markdown-body` 안쪽 */
+export async function renderFile(pr: PrRef, displayPath: string): Promise<Rendered> {
+  const { d, info, path, oldText, newText } = await loadSources(pr, displayPath);
   if ((oldText?.length ?? 0) + (newText?.length ?? 0) > MAX_SOURCE_CHARS) throw new Error('source too large to render in the browser');
   const { diffMarkdown, renderProseDiff } = await loadEngine();
   await nextFrame();
@@ -107,16 +113,19 @@ export function hideGitHubNotice(file: HTMLElement): void {
 /**
  * 파일 머리 아래 안내 한 줄 — `rendering`(그리는 중)·`rendered`(그렸다), null이면 걷는다. 버튼은 둘 다 원문 보기(사람의 선택)
  */
-export function noteLocal(file: HTMLElement, phase: 'rendering' | 'rendered' | null, showSource: () => void): void {
+export function noteLocal(file: HTMLElement, phase: 'rendering' | 'rendered' | null, showSource: () => void, truncated = false): void {
   const old = file.querySelector<HTMLElement>(`[${MDF_ATTR}="${NOTE}"]`);
-  if (old?.dataset.phase === phase) return;
+  const tag = phase && (truncated ? `${phase}-truncated` : phase);
+  if (old?.dataset.phase === tag) return;
   old?.remove();
-  if (!phase) return;
+  if (!phase || !tag) return;
   const top = headerBlock(file);
   if (!top) return;
-  const box = noticeBox(file.ownerDocument, t(phase === 'rendering' ? 'localRendering' : 'localRendered'), t('showSource'), showSource);
+  // GitHub가 앞 512 KB만 렌더링한 파일은 "못 그렸다"가 아니라 "일부만 그렸다"고 말한다
+  const key = phase === 'rendering' ? (truncated ? 'localRenderingTruncated' : 'localRendering') : truncated ? 'localRenderedTruncated' : 'localRendered';
+  const box = noticeBox(file.ownerDocument, t(key), t('showSource'), showSource);
   box.setAttribute(MDF_ATTR, NOTE);
-  box.dataset.phase = phase;
+  box.dataset.phase = tag;
   top.after(box);
 }
 

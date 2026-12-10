@@ -1,7 +1,7 @@
 import { noticeBox } from './comment-ui';
 import { t } from './i18n';
 import {
-  LOCAL_ATTR, MDF_ATTR, fileOf, hasReviewThreads, hasUnknownRendering, headerBlock, isCollapsed, isLargeDiffPlaceholder, isLoadingPlaceholder,
+  LOCAL_ATTR, MDF_ATTR, TRUNCATED_ATTR, fileOf, hasReviewThreads, hasUnknownRendering, headerBlock, isCollapsed, isLargeDiffPlaceholder, isLoadingPlaceholder,
   isPressed, loadDiffButton, proseBody, richFailureNotice, setHidden, showsDiffNotice, showsRichFailure, viewButton,
 } from './selectors';
 
@@ -108,6 +108,32 @@ function richFailed(file: HTMLElement, key: string, state: AutoRichState, canLoc
 }
 
 /**
+ * GitHub 렌더링이 원문 앞부분만 그렸다(src/truncated.ts) — 그 본문을 숨기고 엔진으로 전체를 그린다.
+ * 엔진으로 못 그리면 `localFailed`가 원문 보기로 되돌리고, content.ts가 숨긴 본문을 되돌린다
+ */
+export function richTruncated(file: HTMLElement, key: string, state: AutoRichState): 'local' | 'rich' {
+  if (state.localFailed.has(key)) return 'rich';
+  let hid = false;
+  for (const el of file.querySelectorAll('.prose-diff')) {
+    if (el.hasAttribute(LOCAL_ATTR) || el.hasAttribute(TRUNCATED_ATTR)) continue;
+    el.setAttribute(TRUNCATED_ATTR, '');
+    setHidden(el, true);
+    hid = true;
+  }
+  if (!hid && !file.querySelector(`.prose-diff[${TRUNCATED_ATTR}]`)) return 'rich';
+  state.local.add(key);
+  return 'local';
+}
+
+/** 숨긴 잘린 GitHub 본문을 되돌린다 — 엔진으로 못 그렸을 때, 확장을 끌 때 */
+export function showTruncated(root: ParentNode): void {
+  for (const el of root.querySelectorAll(`[${TRUNCATED_ATTR}]`)) {
+    el.removeAttribute(TRUNCATED_ATTR);
+    setHidden(el, false);
+  }
+}
+
+/**
  * 엔진으로도 못 그렸다(원문을 못 받음·엔진 오류·한도) — 확장이 고른 렌더링이면 원문으로 되돌리고(#51과 같다),
  * 사람이 고른 렌더링이면 그대로 둔다(GitHub 실패 안내가 남는다)
  */
@@ -140,7 +166,7 @@ export function removeLocalBody(file: Element): void {
  */
 function dropStaleLocal(file: HTMLElement): void {
   if (!file.querySelector(`[${LOCAL_ATTR}]`)) return;
-  const github = [...file.querySelectorAll('.prose-diff')].some((el) => !el.hasAttribute(LOCAL_ATTR));
+  const github = [...file.querySelectorAll('.prose-diff')].some((el) => !el.hasAttribute(LOCAL_ATTR) && !el.hasAttribute(TRUNCATED_ATTR));
   if (github || !richPressed(file)) removeLocalBody(file);
 }
 

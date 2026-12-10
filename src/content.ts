@@ -1,5 +1,5 @@
 import { applyBody, noteNoVisibleChange, undoAll } from './apply';
-import { createAutoRichState, ensureRich, localFailed, noteRichFailed, watchUserViewClicks, type RichStatus } from './autorich';
+import { createAutoRichState, ensureRich, localFailed, noteRichFailed, richTruncated, showTruncated, watchUserViewClicks, type RichStatus } from './autorich';
 import {
   attachComments,
   commentsBroken,
@@ -11,11 +11,12 @@ import {
 } from './comments';
 import { isCommitRangeView, prRef } from './github-api';
 import { t } from './i18n';
-import { LocalRenderer, hideGitHubNotice, noteLocal } from './local-render';
+import { LocalRenderer, hideGitHubNotice, loadSources, noteLocal } from './local-render';
 import { installNavKeys } from './nav';
 import { fileKey, isPrChangesPage } from './page';
 import { problemsFor, structureProblem, type FileResult } from './problems';
 import { browserOf, showProblemToast } from './report';
+import { TruncationCheck, mayBeTruncated, noteTruncated } from './truncated';
 import { LOCAL_ATTR, fileElements, fileOf, filePath, isMarkdownPath, isSignedIn, pageStructure, pageVariant, proseBody, viewButton } from './selectors';
 
 const LOG = '[github-md-diff]';
@@ -27,6 +28,14 @@ const localRenderer = new LocalRenderer(() => {
   settled = new WeakMap();
   schedule();
 });
+/** GitHub가 앞 512 KB만 렌더링한 md 파일을 알아본다(src/truncated.ts) — 알아보면 다시 훑는다 */
+const truncation = new TruncationCheck(
+  () => {
+    settled = new WeakMap();
+    schedule();
+  },
+  (pr, path) => loadSources(pr, path).then((s) => [s.oldText, s.newText]),
+);
 const problems = new Map<string, string>(); // 파일 키 → 문제 문구
 const problemDetails = new Set<string>(); // 문제 보고용 진단(영어)
 const warned = new Set<string>();
@@ -43,6 +52,8 @@ let structureSince: { url: string; at: number } | null = null;
 let structureTimer: ReturnType<typeof setTimeout> | undefined;
 
 const keyOf = (file: HTMLElement): string => fileKey(location.href, file.id);
+/** GitHub가 앞 512 KB만 렌더링한 것으로 확인한 파일 키 */
+const truncatedKeys = new Set<string>();
 
 /**
  * 마지막으로 적용한 뒤 안이 바뀌지 않은 렌더링 본문 — 다시 적용하지 않는다. 렌더링을 기다리는 파일이 있으면 1초마다 훑으므로,
@@ -128,10 +139,21 @@ function processFile(file: HTMLElement, comments: boolean, signedIn: boolean): F
   const key = keyOf(file);
   const pr = signedIn && !isCommitRangeView(location.href) ? prRef(location.href) : null;
   let status = ensureRich(file, key, state, Date.now(), comments, pr !== null);
+  // GitHub 렌더링이 원문 앞 512 KB에서 잘렸으면 숨기고 엔진으로 전체를 그린다 — 큰 문서만 원문을 받아 본다
+  if (status === 'rich' && pr) {
+    const github = proseBody(file);
+    if (github && !github.closest(`[${LOCAL_ATTR}]`) && (truncatedKeys.has(key) || mayBeTruncated(github)) && truncation.state(key, pr, path) === 'truncated') {
+      truncatedKeys.add(key);
+      status = richTruncated(file, key, state);
+    }
+  }
   // 화면 근처 파일만 그린다 — 엔진이 화면을 붙잡는 동안 보이지 않는 곳의 파일로 멈추지 않게. 멀리 있으면 스크롤해 올 때(1초마다 다시 본다)
   if (status === 'local' && pr && (!viewObserver || nearView.has(file))) {
     const step = localRenderer.step(file, key, pr, path);
-    if (step === 'failed') status = localFailed(file, key, state);
+    if (step === 'failed') {
+      showTruncated(file); // 잘린 GitHub 렌더링이라도 원문 보기로 못 가면 그것을 보여 준다(안내와 함께)
+      status = localFailed(file, key, state);
+    }
     else if (step === 'ready') status = ensureRich(file, key, state, Date.now(), comments, true);
   }
   const showSource = () => viewButton(file, 'source')?.click();
@@ -139,13 +161,15 @@ function processFile(file: HTMLElement, comments: boolean, signedIn: boolean): F
   const body = status === 'rich' ? proseBody(file) : null;
   const local = body?.closest(`[${LOCAL_ATTR}]`) != null;
   if (local) hideGitHubNotice(file); // React가 상자를 다시 그려 실패 안내가 다시 나왔을 수 있다
-  noteLocal(file, status === 'local' ? 'rendering' : local ? 'rendered' : null, showSource);
+  noteLocal(file, status === 'local' ? 'rendering' : local ? 'rendered' : null, showSource, truncatedKeys.has(key));
   if (body) {
     if (!applied.has(body)) {
       const r = applyBody(body);
       if (r.errors.length) warnOnce(key, path, r.errors);
       try {
-        noteNoVisibleChange(body, showSource);
+        // 잘린 GitHub 렌더링을 그대로 보여 주는 경우(엔진으로도 못 그림) — "변경 없음"이 아니라 잘렸다고 말한다
+        if (!local && truncatedKeys.has(key)) noteTruncated(body, showSource);
+        else noteNoVisibleChange(body, showSource);
       } catch (e) {
         warnOnce(`${key}:no-change`, path, e);
       }
