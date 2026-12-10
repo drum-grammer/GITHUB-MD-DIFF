@@ -18,6 +18,11 @@ export const PROSE_BODY = '.prose-diff .markdown-body';
  * MDF_ATTR가 아니다: 확장 모듈은 MDF_ATTR 안을 "확장이 만든 것"으로 보고 블록·변경 표시를 세지 않는다
  */
 export const LOCAL_ATTR = 'data-mdf-local';
+/**
+ * GitHub 렌더링 diff가 원문 앞부분만 그린(잘린) 묶음의 표시 — 확장이 숨기고 엔진으로 전체를 그린다(src/truncated.ts).
+ * 이 표시가 붙은 묶음은 렌더링 본문으로 치지 않는다
+ */
+export const TRUNCATED_ATTR = 'data-mdf-truncated';
 /** 그 묶음이 어느 머리 커밋의 원문으로 그렸는지 — 코멘트가 그 커밋 기준으로 올리고, 그 사이 새 커밋이면 멈춘다 */
 export const HEAD_ATTR = 'data-mdf-head';
 

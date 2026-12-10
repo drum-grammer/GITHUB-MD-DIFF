@@ -10,7 +10,7 @@
  */
 // 렌더링 본문 안 표기는 prose-markup.ts로 옮겼다 — 같은 이름으로 다시 내보내 기존 import는 그대로 돈다.
 // 확장자 `.ts`를 붙이는 까닭: scripts/page-css.mjs가 이 파일을 Node(타입 지우기)로 바로 읽는데, Node는 확장자 없는 경로를 찾지 않는다
-import { MDF_ATTR, PROSE_BODY } from './prose-markup.ts';
+import { MDF_ATTR, TRUNCATED_ATTR } from './prose-markup.ts';
 
 export {
   CHANGE_WRAPPER,
@@ -24,6 +24,7 @@ export {
   PIN_ATTR,
   PROSE_BODY,
   REMOVED_BLOCK,
+  TRUNCATED_ATTR,
   UNCOLLAPSED_ATTR,
   isAnchor,
   isDecoration,
@@ -148,7 +149,7 @@ export function hasReviewThreads(file: Element): boolean {
 }
 
 export function proseBody(file: ParentNode): HTMLElement | null {
-  return file.querySelector<HTMLElement>(PROSE_BODY);
+  return file.querySelector<HTMLElement>(`.prose-diff:not([${TRUNCATED_ATTR}]) .markdown-body`);
 }
 
 /** 파일 내용이 아직 안 왔다 — 큰 PR은 화면에 가까운 파일만 채우고 나머지는 뼈대로 둔다(2026-10-08 확인) */

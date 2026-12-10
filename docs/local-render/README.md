@@ -2,7 +2,7 @@
 
 > 최종 확인 2026-10-22 · [ROADMAP](../../ROADMAP.md) · 앞 단계: [#51](https://github.com/drum-grammer/GITHUB-MD-DIFF/pull/51)(실패를 알아보고 원문으로) · 엔진: [packages/engine](../../packages/engine/README.md) · 로컬 리뷰: [docs/local-review](../local-review/README.md)
 >
-> **English summary** — Some large Markdown files never get a rendered diff on GitHub: the server times out (`page_data/rich_diff` returns 504 after about 10 seconds) and the page shows "This rich diff is not supported at the moment." Since #51 the extension recognizes that and switches to the source diff. With this change it first renders the diff itself, in the browser, with the engine already built for local review (`packages/engine`): it reads the old and new text from github.com with the signed-in session (the same requests comments already use), runs `diffMarkdown` and `renderProseDiff`, and puts the result where GitHub's rendered diff would be, so folding, table merging, navigation and block comments work as usual. A one-line note says the file was rendered in the browser, with **Show source diff**. If that fails too, the #51 behavior remains. No new permissions and no manifest change: the engine is bundled into the content script without KaTeX (GitHub's own `math-renderer` draws the math) and is only initialized when a file needs it.
+> **English summary** — Some large Markdown files never get a rendered diff on GitHub: the server times out (`page_data/rich_diff` returns 504 after about 10 seconds) and the page shows "This rich diff is not supported at the moment." Since #51 the extension recognizes that and switches to the source diff. With this change it first renders the diff itself, in the browser, with the engine already built for local review (`packages/engine`): it reads the old and new text from github.com with the signed-in session (the same requests comments already use), runs `diffMarkdown` and `renderProseDiff`, and puts the result where GitHub's rendered diff would be, so folding, table merging, navigation and block comments work as usual. A one-line note says the file was rendered in the browser, with **Show source diff**. If that fails too, the #51 behavior remains. GitHub also renders only the first 512,000 bytes of each side and drops the rest without a note; since 2026-12-10 the extension recognizes such a file by its source size and renders the whole file the same way (§8). No new permissions and no manifest change: the engine is bundled into the content script without KaTeX (GitHub's own `math-renderer` draws the math) and is only initialized when a file needs it.
 
 이 문서는 설계와 결정의 근거(실측)를 한곳에 둔다. 구현 PR이 병합되면 **6. 남은 일**을 같은 PR에서 고친다.
 
@@ -196,3 +196,22 @@ GitHub 서버가 렌더링 diff를 만들지 못한 md 파일을, 확장이 옛�
 | 원문은 코멘트와 같은 요청·캐시 · KaTeX 대신 GitHub `math-renderer` · 같은 content.js 안에서 지연 초기화(따로 내려받기 안 함) · 성공 때와 같은 껍데기를 상자 안에 · 실패 안내는 숨김 · `data-mdf-local` · 줄은 엔진 속성으로 · 엔진 선택 항목 둘 · 안내 문구 · 사람이 고른 렌더링이 실패해도 로컬로 한 번 더 | 구현 세션 판단(근거는 위 실측) |
 | 코드 검토(새 검토자 한 번)가 찾은 다섯 — `local`을 렌더링이 눌려 있을 때만 · 그린 머리 커밋 기준 코멘트·새 커밋이면 다시 그림 · 시간 한도·상자 없음·기억 상한 · raw 시간 초과 · 시험 파일 타입 | 구현 세션 반영 |
 | 설계 검토(처음 보는 구현자 역할의 에이전트)가 물은 셋 — 멈춤 한도(→ 120만 자, 블록 사이 쉬기 없음) · 화면 밖 파일(→ 근처에서만) · 엔진 오류를 문제로 알릴지(→ 안내 문구로만, "!" 없음) | 구현 세션 판단 |
+
+## 8. GitHub가 앞 512 KB만 그린 파일 (2026-12-10)
+
+**무엇이 있었나** — 비공개 PR의 약 1 MB(5,500줄) 설계 문서에서 5,186번째 줄 한 줄을 고쳤는데, 렌더링 보기에 "The rendered view shows no changes…"와 "Unchanged · 678 blocks · last heading …"만 나왔다. 마지막 제목은 2,813번째 줄이었다.
+
+**원인(실측)** — GitHub rich diff는 옛·새 원문을 각각 **앞 512,000바이트(UTF-8)** 까지만 렌더링하고 그 뒤는 안내 없이 버린다. 그 문서의 렌더링은 정확히 512,000번째 바이트, 한글 글자 가운데서 끊겨 마지막 블록이 U+FFFD로 끝났다. 바뀐 줄이 그 뒤에 있어 렌더링에 바뀐 표시가 하나도 없었고, 확장은 #51의 "화면에 드러나지 않는 변경" 안내를 냈다. 확장이 없어도 GitHub 화면은 같다(바뀐 곳이 안 보인다).
+
+**어떻게 고쳤나**(`src/truncated.ts`)
+
+| 단계 | 동작 |
+|---|---|
+| 거름망 | GitHub 렌더링 본문의 글자가 5만 자 이상이거나 U+FFFD로 끝날 때만 원문을 받아 본다 — 원문 요청은 코멘트·로컬 렌더링과 같은 캐시 |
+| 판정 | 옛·새 원문 중 하나라도 512,000바이트를 넘으면 잘린 렌더링 |
+| 잘렸으면 | GitHub 본문을 숨기고(`data-mdf-truncated` + `mdf-hidden`, 렌더링 본문으로 치지 않음) §3의 로컬 렌더링으로 전체를 그린다. 안내는 "GitHub renders only the first 512 KB of this file, so the whole file was rendered in your browser." |
+| 엔진도 실패 | 숨긴 본문을 되돌리고 확장이 고른 렌더링이면 원문 보기로(#51). 잘린 렌더링을 그대로 보일 때는 "변경 없음" 대신 "GitHub renders only the first 512 KB of this file, so changes after that point are not shown here." |
+
+- 엔진 한도 `MAX_SOURCE_CHARS`를 120만 → **200만 자**로 올렸다. 계기 문서는 옛·새 합 122만 자였고, 헤드리스 Chromium에서 엔진(diff + 렌더링)이 0.6–0.7초였다(2026-12-10).
+- 로그아웃 옛 화면은 원문을 받지 않으므로 그대로다(§2 하지 않을 것과 같다).
+- 시험: `test/truncated.test.ts`(바이트 세기·판정·거름망·숨기기·되돌리기·안내).

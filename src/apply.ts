@@ -2,7 +2,7 @@ import { noticeBox } from './comment-ui';
 import { syncFileToolbar } from './controls';
 import { foldUnchanged } from './fold';
 import { t } from './i18n';
-import { HIDDEN_CLASS, LOCAL_ATTR, MDF_ATTR, PIN_ATTR, UNCOLLAPSED_ATTR, setHidden, tablePairs } from './prose-markup';
+import { HIDDEN_CLASS, LOCAL_ATTR, MDF_ATTR, PIN_ATTR, TRUNCATED_ATTR, UNCOLLAPSED_ATTR, setHidden, tablePairs } from './prose-markup';
 import { mergeTablePair } from './table-render';
 
 export interface ApplyResult {
@@ -83,6 +83,7 @@ export function noteNoVisibleChange(body: HTMLElement, showSource: () => void): 
 export function undoAll(root: ParentNode): void {
   for (const el of root.querySelectorAll(`[${MDF_ATTR}], [${LOCAL_ATTR}]`)) el.remove();
   for (const el of root.querySelectorAll(`.${HIDDEN_CLASS}`)) setHidden(el, false);
+  for (const el of root.querySelectorAll(`[${TRUNCATED_ATTR}]`)) el.removeAttribute(TRUNCATED_ATTR); // 숨긴 잘린 GitHub 렌더링(위에서 보이게 했다)
   for (const el of root.querySelectorAll(`[${UNCOLLAPSED_ATTR}]`)) {
     el.classList.add('collapsed');
     el.removeAttribute(UNCOLLAPSED_ATTR);
