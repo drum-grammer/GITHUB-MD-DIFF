@@ -99,8 +99,11 @@ test.describe('GitHub가 렌더링을 못 만들면 브라우저에서 그린다
     page.on('console', (m) => /Content Security Policy|TrustedTypePolicy/i.test(m.text()) && errors.push(m.text()));
     await page.goto(`https://github.com/${REPO}/pull/8/changes`);
     const file = fileOf(page, 'parity/math.md');
-    await file.scrollIntoViewIfNeeded(); // 화면 근처 파일만 그린다
-    await expect(localBody(page, 'parity/math.md')).toBeVisible({ timeout: 30_000 });
+    // 화면 근처 파일만 그린다 — 위 파일들이 브라우저 렌더링으로 길어지면 한 번 맞춘 스크롤에서 밀려난다(2026-12-10, 다른 시험 뒤에만 깨짐). 기다리는 동안 다시 맞춘다
+    await expect(async () => {
+      await file.scrollIntoViewIfNeeded();
+      await expect(localBody(page, 'parity/math.md')).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
     await expect(localBody(page, 'parity/math.md').locator('math-renderer math').first()).toBeAttached({ timeout: 10_000 });
     await expect(localBody(page, 'parity/math.md').locator('.katex')).toHaveCount(0);
     expect(errors).toEqual([]); // Mermaid 자리표시의 GitHub 훅을 떼지 않으면 GitHub 스크립트가 오류를 냈다
