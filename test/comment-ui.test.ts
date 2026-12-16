@@ -17,6 +17,31 @@ describe('placeBox', () => {
     expect(x.nextElementSibling?.tagName).toBe('UL');
   });
 
+  it('통째로 더하거나 지운 목록(본문 바로 아래 <ins>·<del>)의 항목도 그 항목 안, 안쪽 목록 앞 — 목록 전체 뒤로 밀리지 않는다', () => {
+    for (const tag of ['ins', 'del']) {
+      const b = body(`<${tag}><ul><li>하나</li><li id="a">둘<ul><li>안쪽</li></ul></li><li>셋</li></ul></${tag}><p>뒤</p>`);
+      const x = box();
+      placeBox(b.querySelector('#a')!, b, x);
+      expect(x.parentElement?.id).toBe('a');
+      expect(x.nextElementSibling?.tagName).toBe('UL');
+    }
+  });
+
+  it('고친 목록 안에서 더하거나 지운 항목(li.added·li.removed — 줄 긋기 등 모양이 붙는다)은 항목 밖', () => {
+    const b = body('<div class="changed"><ul><li>그대로</li><li class="removed" id="a">지움</li><li>그대로</li></ul></div>');
+    const x = box();
+    placeBox(b.querySelector('#a')!, b, x);
+    expect(x.parentElement?.id).not.toBe('a');
+    expect(x.previousElementSibling?.id).toBe('a');
+  });
+
+  it('지운 항목 안의 안쪽 목록 항목도 밖(통째로 지운 목록 안이어도)', () => {
+    const b = body('<del><ul><li class="removed">밖<ul><li id="a">안</li></ul></li></ul></del>');
+    const x = box();
+    placeBox(b.querySelector('#a')!, b, x);
+    expect(b.querySelector('#a')!.contains(x)).toBe(false);
+  });
+
   it('표 행은 표(합친 표면 그 묶음) 뒤', () => {
     const b = body('<div data-mdf="table"><table><tr id="r"><td>x</td></tr></table></div><p>뒤</p>');
     const x = box();

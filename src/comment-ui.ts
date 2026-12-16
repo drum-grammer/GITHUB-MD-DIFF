@@ -590,11 +590,15 @@ export function noticeBox(doc: Document, text: string, actionLabel: string, onAc
  * 바꾸기 표시(ins·del·.added·.removed) 안이면 그 밖으로 나가 취소선·밑줄을 물려받지 않게 한다. 이미 붙은 상자가 있으면 그 뒤.
  */
 export function placeBox(block: HTMLElement, body: HTMLElement, box: HTMLElement): void {
-  const insideChange = (n: Element): boolean => {
-    for (let up: Element | null = n; up && up !== body; up = up.parentElement) if (up.matches(CHANGE_WRAPPER)) return true;
+  // 본문 바로 아래의 <ins>·<del>(통째로 더하거나 지운 블록)은 GitHub가 밑줄·취소선 없이 칠한다 — 목록 항목에서는 그것을 보지 않는다.
+  // 보면 통째로 더한 목록의 모든 상자가 목록 끝으로 밀린다. 항목 자신이나 그 사이의 바꾸기 표시(li.removed 등)는 그대로 밖으로
+  const itemChanged = (li: Element): boolean => {
+    for (let up: Element | null = li; up && up !== body; up = up.parentElement) {
+      if (up.matches(CHANGE_WRAPPER) && up.parentElement !== body) return true;
+    }
     return false;
   };
-  if (block.tagName === 'LI' && !insideChange(block)) {
+  if (block.tagName === 'LI' && !itemChanged(block)) {
     const nested = [...block.children].find((c) => c.tagName === 'UL' || c.tagName === 'OL') ?? null;
     block.insertBefore(box, nested);
     return;
